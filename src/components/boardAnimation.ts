@@ -27,3 +27,15 @@ export function interpolatePositions(from: Position[], to: Position[], elapsed: 
     }
   })
 }
+
+// 결합선 한 묶음 — 이중·삼중 결합은 결합선에 수직인 방향으로 gap씩 평행이동한 order줄.
+// (+ 표시를 통한 대각선 결합도 있으므로 가로·세로만 가정하지 않는다.)
+export function bondLines(p1: { x: number; y: number }, p2: { x: number; y: number }, order: number, gap: number) {
+  const len = Math.hypot(p2.x - p1.x, p2.y - p1.y) || 1
+  const ox = (-(p2.y - p1.y) / len) * gap
+  const oy = ((p2.x - p1.x) / len) * gap
+  return Array.from({ length: order }, (_, i) => {
+    const shift = i - (order - 1) / 2
+    return { x1: p1.x + ox * shift, y1: p1.y + oy * shift, x2: p2.x + ox * shift, y2: p2.y + oy * shift }
+  })
+}

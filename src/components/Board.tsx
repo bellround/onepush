@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { interpolatePositions, MOVE_MS, type Position } from './boardAnimation.ts'
+import { bondLines, interpolatePositions, MOVE_MS, type Position } from './boardAnimation.ts'
 import { isCleared, pushTile } from '../game/board.ts'
 import { ACTION_LABELS, keyLabel, loadKeybindings, type GameAction } from '../game/keybindings.ts'
 import { swipeDirection } from '../game/swipe.ts'
@@ -29,6 +29,68 @@ const mobileReserve = () => Math.max(84, window.innerHeight * 0.16) + 176
 // 가로폰: App.css가 같은 조건에서 padding을 16으로 줄인다 — 여백 32 + 레벨 이름 줄과 gap.
 const LANDSCAPE_QUERY = '(pointer: coarse) and (orientation: landscape) and (max-height: 500px)'
 const HEIGHT_RESERVE_LANDSCAPE = 100
+
+// 클리어 팝업의 분자 그림 — viewBox 단위라 화면에 맞춰 통째로 줄어든다. 간격·두께도 이 셀 기준이라
+// 판의 BOND_GAP(셀 크기와 무관한 px)과 달리 줄어도 비율이 그대로다.
+const MOLECULE_CELL = 60
+const MOLECULE_PAD = 8
+const MOLECULE_RADIUS = 23
+
+function MoleculeView({ board, label }: { board: BoardState; label: string }) {
+  // 결합선에 들어 있는 원자만 — 클리어 후에도 남는 He 같은 원자는 분자가 아니다.
+  const bonded = new Set(board.bonds.flatMap((bond) => [bond.a, bond.b]))
+  const atoms = board.tiles.filter((tile) => bonded.has(tile.id))
+  if (atoms.length === 0) return null
+  const minRow = Math.min(...atoms.map((t) => t.row))
+  const minCol = Math.min(...atoms.map((t) => t.col))
+  const w = (Math.max(...atoms.map((t) => t.col)) - minCol + 1) * MOLECULE_CELL + MOLECULE_PAD * 2
+  const h = (Math.max(...atoms.map((t) => t.row)) - minRow + 1) * MOLECULE_CELL + MOLECULE_PAD * 2
+  const center = (tile: { row: number; col: number }) => ({
+    x: MOLECULE_PAD + (tile.col - minCol + 0.5) * MOLECULE_CELL,
+    y: MOLECULE_PAD + (tile.row - minRow + 0.5) * MOLECULE_CELL,
+  })
+  const byId = new Map(atoms.map((t) => [t.id, t]))
+  return (
+    // width/height 속성 + aspect-ratio: Safari가 높이를 기본 150px로 잡지 않게.
+    <svg
+      className="clear-molecule"
+      viewBox={`0 0 ${w} ${h}`}
+      width={w}
+      height={h}
+      style={{ aspectRatio: `${w} / ${h}`, maxWidth: w }}
+      role="img"
+      aria-label={`${label} 구조`}
+    >
+      {board.bonds.flatMap((bond) => {
+        const a = byId.get(bond.a)
+        const b = byId.get(bond.b)
+        if (!a || !b) return []
+        return bondLines(center(a), center(b), bond.order, MOLECULE_CELL * 0.15).map((line, i) => (
+          <line key={`${bond.a}-${bond.b}-${i}`} {...line} stroke="var(--bond-line)" strokeWidth={4} />
+        ))
+      })}
+      {atoms.map((tile) => {
+        const { x, y } = center(tile)
+        return (
+          <g key={tile.id}>
+            <circle cx={x} cy={y} r={MOLECULE_RADIUS} fill={`var(--el-${tile.symbol.toLowerCase()}, var(--atom-fallback))`} stroke="var(--atom-border)" strokeWidth={2} />
+            <text
+              x={x}
+              y={y}
+              textAnchor="middle"
+              dominantBaseline="central"
+              fontSize={17}
+              fontWeight={700}
+              fill={['O', 'N', 'C'].includes(tile.symbol) ? 'var(--text-on-color)' : 'currentColor'}
+            >
+              {tile.symbol}
+            </text>
+          </g>
+        )
+      })}
+    </svg>
+  )
+}
 
 function levelState(index: number) {
   return { levelIndex: index, history: [] as BoardState[], ...loadLevel(LEVELS[index]) }
@@ -324,26 +386,9 @@ export default function Board({
               const a = board.tiles.find((t) => t.id === bond.a)
               const b = board.tiles.find((t) => t.id === bond.b)
               if (!a || !b) return []
-              const p1 = tileCenter(a)
-              const p2 = tileCenter(b)
-              // + 표시를 통한 대각선 결합도 있으므로 결합선에 수직인 방향으로 평행이동한다.
-              const len = Math.hypot(p2.x - p1.x, p2.y - p1.y) || 1
-              const ox = (-(p2.y - p1.y) / len) * BOND_GAP
-              const oy = ((p2.x - p1.x) / len) * BOND_GAP
-              return Array.from({ length: bond.order }, (_, i) => {
-                const shift = i - (bond.order - 1) / 2
-                return (
-                  <line
-                    key={`${bond.a}-${bond.b}-${i}`}
-                    x1={p1.x + ox * shift}
-                    y1={p1.y + oy * shift}
-                    x2={p2.x + ox * shift}
-                    y2={p2.y + oy * shift}
-                    stroke="var(--bond-line)"
-                    strokeWidth={4}
-                  />
-                )
-              })
+              return bondLines(tileCenter(a), tileCenter(b), bond.order, BOND_GAP).map((line, i) => (
+                <line key={`${bond.a}-${bond.b}-${i}`} {...line} stroke="var(--bond-line)" strokeWidth={4} />
+              ))
             })}
           </svg>
           {/* 맵에 고정된 + 표시 — 격자 모서리(격자선이 교차하는 꼭짓점)에 그린다. */}
@@ -410,6 +455,7 @@ export default function Board({
           <div className="clear-popup-card">
             <h2>클리어! {targetMolecule}</h2>
             <p>{explanation ? explanation : '(설명 준비 중)'}</p>
+            <MoleculeView board={board} label={targetMolecule} />
             {saveNotice && <div inert={exitPending}>{saveNotice}</div>}
             <div className="clear-popup-actions">
               {hasNextLevel && (

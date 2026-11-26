@@ -431,6 +431,17 @@
   box-sizing: border-box;
   width: min(100%, 424px);
 }
+/* 클리어 팝업의 분자 그림 — 폭은 카드에 맞춰 줄고(원래 크기 상한은 Board.tsx 인라인 max-width),
+   높이 상한이 걸리면 viewBox 비율대로 가운데 맞춘다.
+   하한 140px: 가로폰에서도 삼중결합 선 사이가 뭉개지지 않는 축척. 넘치면 카드가 스크롤된다. */
+.clear-molecule {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 16px auto 0;
+  max-height: max(140px, min(240px, 30vh));
+  max-height: max(140px, min(240px, 30dvh)); /* dvh 모르는 브라우저는 이 줄만 버리고 위 줄을 쓴다 */
+}
 .clear-popup-hint {
   color: var(--text);
   font-size: 13px;
